@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+:root {
+  --brand: #4f46e5;
+  --brand-ink: #ffffff;
+}
+
+@theme {
+  --color-brand: #4f46e5;
+  --color-brand-dark: #3730a3;
+}
+
+html, body { background: #f6f7fb; color: #111827; }
+@media (prefers-color-scheme: dark) {
+  html, body { background: #0b0d12; color: #e5e7eb; }
+}
+
+@utility card { @apply rounded-2xl bg-white p-4 shadow-sm ring-1 ring-black/5 dark:bg-zinc-900 dark:ring-white/10; }
+@utility input { @apply w-full rounded-xl border border-zinc-300 bg-white px-3 py-2.5 text-[15px] outline-none focus:border-brand focus:ring-2 focus:ring-brand/20 dark:border-zinc-700 dark:bg-zinc-950; }
+@utility label { @apply mb-1 block text-xs font-medium text-zinc-500; }
+@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:opacity-50; }
+@utility btn-primary { @apply btn bg-brand text-white hover:bg-brand-dark; }
+@utility btn-ghost { @apply btn bg-zinc-100 text-zinc-800 hover:bg-zinc-200 dark:bg-zinc-800 dark:text-zinc-100 dark:hover:bg-zinc-700; }
+@utility chip { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium; }
+@utility h1 { @apply text-xl font-bold tracking-tight; }
+@utility h2 { @apply text-sm font-semibold uppercase tracking-wide text-zinc-500; }
