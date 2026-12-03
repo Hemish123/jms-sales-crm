@@ -9,10 +9,12 @@ import { db } from "./db";
 import { users, oauthTokens } from "./db/schema";
 import type { Actor } from "./permissions";
 
-const adminEmails = (process.env.ADMIN_EMAILS ?? "")
-  .split(",")
-  .map((e) => e.trim().toLowerCase())
-  .filter(Boolean);
+function getAdminEmails() {
+  return (process.env.ADMIN_EMAILS ?? "")
+    .split(",")
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
+}
 
 /**
  * Who may sign in:
@@ -31,7 +33,7 @@ async function resolveUser(email: string, name?: string | null, image?: string |
       .where(eq(users.id, existing.id));
     return existing;
   }
-  if (adminEmails.includes(lower)) {
+  if (getAdminEmails().includes(lower)) {
     const [created] = await db
       .insert(users)
       .values({ email: lower, name: name ?? lower, image, role: "admin", lastLoginAt: new Date() })
@@ -51,6 +53,27 @@ if (process.env.AUTH_MICROSOFT_ENTRA_ID_ID) {
       issuer: process.env.AUTH_MICROSOFT_ENTRA_ID_ISSUER, // https://login.microsoftonline.com/<tenant-id>/v2.0
       authorization: {
         params: { scope: "openid profile email offline_access User.Read Mail.Send" },
+      },
+      async profile(profile, tokens) {
+        let image: string | null = null;
+        if (tokens.access_token) {
+          try {
+            const r = await fetch("https://graph.microsoft.com/v1.0/me/photos/48x48/$value", {
+              headers: { Authorization: `Bearer ${tokens.access_token}` },
+            });
+            if (r.ok) {
+              const buf = Buffer.from(await r.arrayBuffer());
+              image = `data:image/jpeg;base64,${buf.toString("base64")}`;
+            }
+          } catch {}
+        }
+        return {
+          id: profile.sub,
+          name: profile.name ?? null,
+          // Entra ID v2.0 tokens often omit `email` unless enabled as an optional claim; fall back to UPN/username.
+          email: profile.email ?? profile.preferred_username ?? profile.upn ?? null,
+          image,
+        };
       },
     }),
   );
@@ -96,9 +119,18 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   trustHost: true,
   callbacks: {
     async signIn({ user, account }) {
-      if (!user.email) return false;
+      if (!user.email) {
+        console.warn("[auth] signIn rejected: provider returned no email for user", { provider: account?.provider });
+        return false;
+      }
       const u = await resolveUser(user.email, user.name, user.image);
-      if (!u) return "/login?error=NotInvited";
+      if (!u) {
+        console.warn("[auth] signIn rejected: not invited or inactive", {
+          email: user.email,
+          adminEmailsCount: getAdminEmails().length,
+        });
+        return "/login?error=NotInvited";
+      }
       // Keep the OAuth tokens so mail can go from the user's own mailbox.
       if (account && account.provider !== "dev" && account.access_token) {
         const values = {
