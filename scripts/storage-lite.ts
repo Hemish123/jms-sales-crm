@@ -2,9 +2,19 @@
 import { promises as fs } from "fs";
 import path from "path";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { BlobServiceClient } from "@azure/storage-blob";
 
 export async function putFileForSeed(key: string, data: Buffer, contentType: string) {
-  if ((process.env.STORAGE_DRIVER ?? "local") === "s3") {
+  const driver = process.env.STORAGE_DRIVER ?? "local";
+  if (driver === "azure") {
+    const connStr = process.env.AZURE_STORAGE_CONNECTION_STRING;
+    if (!connStr) throw new Error("AZURE_STORAGE_CONNECTION_STRING is required when STORAGE_DRIVER=azure");
+    const container = BlobServiceClient.fromConnectionString(connStr).getContainerClient(
+      process.env.AZURE_STORAGE_CONTAINER || "uploads",
+    );
+    await container.createIfNotExists();
+    await container.getBlockBlobClient(key).uploadData(data, { blobHTTPHeaders: { blobContentType: contentType } });
+  } else if (driver === "s3") {
     const s3 = new S3Client({
       region: process.env.S3_REGION ?? "auto",
       endpoint: process.env.S3_ENDPOINT || undefined,
