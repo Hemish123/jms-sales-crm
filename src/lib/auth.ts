@@ -4,10 +4,12 @@ import MicrosoftEntraID from "next-auth/providers/microsoft-entra-id";
 import Google from "next-auth/providers/google";
 import Credentials from "next-auth/providers/credentials";
 import { eq, sql } from "drizzle-orm";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "./db";
 import { users, oauthTokens } from "./db/schema";
 import type { Actor } from "./permissions";
+import { verifyMobileJwt } from "./mobile-jwt";
 
 function getAdminEmails() {
   return (process.env.ADMIN_EMAILS ?? "")
@@ -22,7 +24,7 @@ function getAdminEmails() {
  *  - any active user the admin has added on the Users page
  * Everyone else is rejected, even with a valid Microsoft/Google account.
  */
-async function resolveUser(email: string, name?: string | null, image?: string | null) {
+export async function resolveUser(email: string, name?: string | null, image?: string | null) {
   const lower = email.toLowerCase();
   const [existing] = await db.select().from(users).where(eq(users.email, lower)).limit(1);
   if (existing) {
@@ -112,6 +114,30 @@ if (process.env.DEV_LOGIN === "true" && process.env.NODE_ENV !== "production") {
   );
 }
 
+export async function saveOAuthTokens(
+  userId: string,
+  tokenData: { provider: string; accessToken: string; refreshToken?: string | null; expiresAt?: Date | null },
+) {
+  const values = {
+    provider: tokenData.provider,
+    accessToken: tokenData.accessToken,
+    refreshToken: tokenData.refreshToken ?? null,
+    expiresAt: tokenData.expiresAt ?? null,
+    updatedAt: new Date(),
+  };
+  await db
+    .insert(oauthTokens)
+    .values({ userId, ...values })
+    .onConflictDoUpdate({
+      target: oauthTokens.userId,
+      set: {
+        ...values,
+        // Keep any existing refresh token when a provider omits it on re-auth.
+        refreshToken: tokenData.refreshToken ?? sql`${oauthTokens.refreshToken}`,
+      },
+    });
+}
+
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers,
   session: { strategy: "jwt", maxAge: 30 * 24 * 60 * 60 },
@@ -133,24 +159,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       }
       // Keep the OAuth tokens so mail can go from the user's own mailbox.
       if (account && account.provider !== "dev" && account.access_token) {
-        const values = {
+        await saveOAuthTokens(u.id, {
           provider: account.provider,
           accessToken: account.access_token,
-          refreshToken: account.refresh_token ?? null,
+          refreshToken: account.refresh_token,
           expiresAt: account.expires_at ? new Date(account.expires_at * 1000) : null,
-          updatedAt: new Date(),
-        };
-        await db
-          .insert(oauthTokens)
-          .values({ userId: u.id, ...values })
-          .onConflictDoUpdate({
-            target: oauthTokens.userId,
-            set: {
-              ...values,
-              // Google only returns a refresh token on consent; keep the old one otherwise.
-              refreshToken: account.refresh_token ?? sql`${oauthTokens.refreshToken}`,
-            },
-          });
+        });
       }
       return true;
     },
@@ -176,8 +190,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
 
 /** Re-reads the user from the DB so role changes and deactivation apply immediately. */
 export async function getActor(): Promise<Actor | null> {
-  const session = await auth();
-  const id = (session?.user as { id?: string } | undefined)?.id;
+  let id: string | undefined;
+  const authz = (await headers()).get("authorization");
+  if (authz?.startsWith("Bearer ")) {
+    id = verifyMobileJwt(authz.slice(7).trim())?.uid;
+  } else {
+    const session = await auth();
+    id = (session?.user as { id?: string } | undefined)?.id;
+  }
   if (!id) return null;
   const [u] = await db.select().from(users).where(eq(users.id, id)).limit(1);
   if (!u || !u.active) return null;
