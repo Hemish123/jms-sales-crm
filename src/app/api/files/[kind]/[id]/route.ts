@@ -59,7 +59,8 @@ export async function GET(_: Request, { params }: { params: Promise<{ kind: stri
         "Cache-Control": "private, max-age=0",
       },
     });
-  } catch {
+  } catch (err) {
+    console.error("file download error", { kind, id }, err);
     return new NextResponse("Not found", { status: 404 });
   }
 }
