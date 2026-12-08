@@ -301,18 +301,25 @@ export async function deleteDocumentAction(f: FormData) {
 // ---------- Admin ----------
 export async function inviteUserAction(_: ActionState, f: FormData): Promise<ActionState> {
   const actor = await requireActor();
-  const res = await attempt(
-    () =>
-      usersSvc.inviteUser(actor, {
-        email: s(f, "email") ?? "",
-        name: s(f, "name"),
-        role: (s(f, "role") as Role) ?? "sales",
-        phone: s(f, "phone"),
-      }),
-    "User added. They can now sign in with Microsoft or Google.",
-  );
+  let msg = "User added. They can now sign in with Microsoft or Google.";
+  const res = await attempt(async () => {
+    const out = await usersSvc.inviteUser(actor, {
+      email: s(f, "email") ?? "",
+      name: s(f, "name"),
+      role: (s(f, "role") as Role) ?? "sales",
+      phone: s(f, "phone"),
+    });
+    if (out.emailSent) {
+      msg =
+        out.via === "dev-log"
+          ? `User added. Welcome email logged in dev console (${out.loginUrl}).`
+          : `User added and welcome email sent (via ${out.via}).`;
+    } else if (out.emailError) {
+      msg = `User added, but welcome email failed: ${out.emailError}`;
+    }
+  });
   revalidatePath("/admin/users");
-  return res;
+  return res?.error ? res : { ok: true, message: msg };
 }
 
 export async function updateUserAction(f: FormData) {

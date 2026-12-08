@@ -851,7 +851,7 @@ Requires customer master linked to the lead AND company `gstin` configured in Se
 - `GET /api/users` → `{ "users": [ ...UserRow ] }` (`admin` / authenticated team list for reassignment)
 - `POST /api/users` (`admin` only):
   - Body: `{ "email": "riya@jmstech.co", "name": "Riya", "role": "sales", "phone": "+91 98..." }`
-  - Response (`201`): `{ "user": { ...UserRow } }`
+  - Response (`201`): `{ "user": { ...UserRow }, "loginUrl": "https://.../login", "emailSent": true, "via": "microsoft365", "emailError": null }`
 - `PATCH /api/users/[id]` (`admin` only; cannot demote/deactivate self):
   - Body: `{ "role": "sales", "active": true, "name": "Riya", "phone": "+91 ..." }`
   - Response (`200`): `{ "user": { ...UserRow } }`

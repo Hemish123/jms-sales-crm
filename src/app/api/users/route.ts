@@ -21,8 +21,7 @@ export async function POST(req: Request) {
   return handleApi(async () => {
     const actor = await requireApiActor();
     const body = await parseJson(req, Body);
-    const user = await usersSvc.inviteUser(actor, body);
-    return { user };
+    return usersSvc.inviteUser(actor, body);
   }, 201);
 }
 
